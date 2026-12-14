@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bloc Pop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+
+<!-- SDK officiel YouTube Playables (obligatoire, doit être la seule ressource externe) -->
+<script src="https://www.youtube.com/game_api/v1"></script>
+
+<style>
+/* Les couleurs viennent de variables : changer de skin = changer ces variables (voir SKINS en bas) */
+:root{
+  --bg:#101a2e; --panel:#182544; --cell:#1f2f55; --text:#eef2ff; --muted:#8fa0c8;
+  --c1:#ff5d73; --c2:#ffb347; --c3:#3ddc97; --c4:#4cc9f0; --c5:#b388ff; --c6:#ffe066;
+  --r:16%;
+  --blkshadow:inset 0 -3px 0 rgba(0,0,0,.28), inset 0 3px 0 rgba(255,255,255,.3);
+  --accent:#ffb347; --accenttext:#2a1a00; --beam:#fff;
+  --board:min(94vw, 56vh, 480px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+[hidden]{display:none !important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;touch-action:none;
+  transition:background .6s, color .6s}
+#app{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2.4vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+
+/* score + combo */
+#top{width:var(--board);display:flex;justify-content:space-between;align-items:flex-end}
+.stat small{display:block;color:var(--muted);font-size:clamp(12px,1.9vh,15px)}
+.stat b{font-size:clamp(28px,5.4vh,46px);font-variant-numeric:tabular-nums;line-height:1.1}
+#bestBox{text-align:right}
+
+#combo{display:flex;flex-direction:column;align-items:center;gap:5px;visibility:hidden}
+#combo.on{visibility:visible}
+#comboText{font-weight:800;font-size:clamp(16px,3vh,24px);color:var(--accent)}
+#combo.hot #comboText{color:var(--c1);text-shadow:0 0 12px var(--c1)}
+#comboDots{display:flex;gap:6px}
+#comboDots i{width:10px;height:10px;border-radius:50%;background:var(--cell)}
+#comboDots i.on{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+#combo.bump #comboText{animation:bump .4s ease-out}
+@keyframes bump{0%{transform:scale(.6)}50%{transform:scale(1.4)}100%{transform:scale(1)}}
+
+/* plateau */
+#boardWrap{position:relative}
+#board{width:var(--board);height:var(--board);display:grid;grid-template-columns:repeat(8,1fr);
+  grid-template-rows:repeat(8,1fr);gap:2px;padding:2px;background:var(--panel);border-radius:12px;
+  transition:background .6s}
+.cell{background:var(--cell);border-radius:var(--r);transition:background .6s}
+.blk{box-shadow:var(--blkshadow)}
+.c1{--pc:var(--c1);background:var(--c1)} .c2{--pc:var(--c2);background:var(--c2)}
+.c3{--pc:var(--c3);background:var(--c3)} .c4{--pc:var(--c4);background:var(--c4)}
+.c5{--pc:var(--c5);background:var(--c5)} .c6{--pc:var(--c6);background:var(--c6)}
+.preview{opacity:.55}
+.glow{box-shadow:inset 0 0 0 3px var(--text)}
+
+/* effet quand une case est effacée : elle grossit, brille, puis disparaît */
+.pop{position:relative;z-index:2;animation:pop .45s ease-out forwards}
+@keyframes pop{
+  0%{transform:scale(1);filter:brightness(1)}
+  35%{transform:scale(1.3);filter:brightness(2.2);box-shadow:0 0 22px 8px var(--pc)}
+  100%{transform:scale(.2);opacity:0;box-shadow:0 0 0 0 var(--pc)}
+}
+
+/* rayon de lumière qui traverse la ligne / colonne */
+.beam{position:absolute;pointer-events:none;z-index:3;border-radius:8px;box-shadow:0 0 18px 6px var(--beam)}
+.beam.h{left:2px;right:2px;background:linear-gradient(90deg,transparent,var(--beam) 50%,transparent);animation:beamH .6s ease-out forwards}
+.beam.v{top:2px;bottom:2px;background:linear-gradient(180deg,transparent,var(--beam) 50%,transparent);animation:beamV .6s ease-out forwards}
+@keyframes beamH{0%{transform:scaleX(0);opacity:1}60%{opacity:1}100%{transform:scaleX(1);opacity:0}}
+@keyframes beamV{0%{transform:scaleY(0);opacity:1}60%{opacity:1}100%{transform:scaleY(1);opacity:0}}
+
+/* étincelles */
+.spark{position:absolute;width:9px;height:9px;border-radius:50%;pointer-events:none;z-index:4;
+  box-shadow:0 0 8px 2px var(--pc);animation:spark .75s ease-out forwards}
+@keyframes spark{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(0);opacity:0}}
+
+/* tremblement du plateau (gros combos) */
+.shake{animation:shake .35s}
+@keyframes shake{0%,100%{transform:translate(0)}20%{transform:translate(-5px,2px)}40%{transform:translate(5px,-3px)}
+  60%{transform:translate(-3px,-2px)}80%{transform:translate(3px,3px)}}
+
+/* flash plein écran (plateau vide) */
+#flash{position:fixed;inset:0;background:radial-gradient(circle,var(--beam),transparent 70%);opacity:0;pointer-events:none;z-index:15}
+#flash.go{animation:flash .9s ease-out}
+@keyframes flash{0%{opacity:.9}100%{opacity:0}}
+
+/* textes flottants */
+.float{position:absolute;left:0;right:0;top:46%;text-align:center;font-weight:800;color:var(--text);
+  font-size:clamp(24px,4.6vh,40px);pointer-events:none;text-shadow:0 2px 12px var(--bg), 0 0 6px var(--bg);
+  animation:floatUp 1.1s ease-out forwards;z-index:6}
+.float.big{font-size:clamp(34px,7vh,60px);color:var(--accent)}
+.float.small{font-size:clamp(16px,3vh,24px)}
+@keyframes floatUp{0%{transform:translateY(10px) scale(.7);opacity:0}15%{opacity:1;transform:translateY(0) scale(1)}
+  75%{opacity:1}100%{transform:translateY(-50px);opacity:0}}
+
+/* les 3 pièces à poser */
+#tray{width:var(--board);display:flex;height:calc(var(--board)*.4)}
+.slot{flex:1;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab}
+.piece{display:grid;gap:2px;pointer-events:none}
+.ghost{position:fixed;z-index:10;pointer-events:none;filter:drop-shadow(0 8px 10px rgba(0,0,0,.4))}
+
+/* écran de fin */
+#overlay{position:fixed;inset:0;background:rgba(8,12,24,.82);display:flex;align-items:center;justify-content:center;z-index:20}
+.card{width:min(86vw,360px);background:var(--panel);border-radius:22px;padding:26px 22px;text-align:center}
+.card h2{margin:0 0 6px;font-size:26px}
+#ovScore{font-size:54px;font-weight:800;font-variant-numeric:tabular-nums}
+#ovBest{color:var(--muted);margin-bottom:18px;min-height:1.3em}
+button{display:block;width:100%;font:inherit;font-weight:700;font-size:18px;padding:15px;border-radius:14px;
+  border:2px solid var(--muted);margin-top:10px;cursor:pointer;color:var(--text);background:transparent}
+button.primary{background:var(--accent);color:var(--accenttext);border-color:var(--accent)}
+button:disabled{opacity:.5}
+button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+#msg{color:var(--accent);min-height:1.2em;margin-top:8px;font-size:14px}
+#ovHint{color:var(--accent);font-weight:700;margin:2px 0 8px;font-size:17px;white-space:pre-line}
+/* arabe : seuls les textes passent de droite à gauche, le plateau reste identique */
+html.rtl .card, html.rtl .float, html.rtl #combo{direction:rtl}
+#ovHint:empty{display:none}
+
+/* page spéciale "nouveau record" */
+#crownBox{display:none;position:relative;height:110px;margin:-6px 0 4px;justify-content:center;align-items:center}
+#overlay.record #crownBox{display:flex}
+#overlay.record .card{border:3px solid var(--c6);animation:cardPulse 1.6s ease-in-out infinite}
+@keyframes cardPulse{0%,100%{box-shadow:0 0 24px var(--c6)}50%{box-shadow:0 0 60px 6px var(--c6)}}
+#overlay.record #ovTitle{color:var(--c6)}
+#overlay.record #ovScore{color:var(--c6);animation:scorePop .8s .5s both}
+@keyframes scorePop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+#rays{position:absolute;width:210px;height:210px;border-radius:50%;opacity:.3;
+  background:repeating-conic-gradient(from 0deg,var(--c6) 0 8deg,transparent 8deg 24deg);
+  -webkit-mask-image:radial-gradient(circle,#000 20%,transparent 70%);mask-image:radial-gradient(circle,#000 20%,transparent 70%);
+  animation:spin 8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#crown{width:96px;position:relative;filter:drop-shadow(0 0 12px var(--c6));
+  animation:crownIn .9s cubic-bezier(.2,1.6,.4,1) both, crownFloat 2s ease-in-out .9s infinite}
+@keyframes crownIn{0%{transform:translateY(-120px) scale(.3) rotate(-25deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes crownFloat{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-6px) rotate(3deg)}}
+#confetti{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:25}
+.conf{position:absolute;top:-20px;width:10px;height:16px;border-radius:2px;animation:confFall linear forwards}
+@keyframes confFall{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(var(--dx),105vh) rotate(var(--rot))}}
+
+@media (prefers-reduced-motion:reduce){
+  .pop,.float,.beam,.spark,.shake,.conf,#flash.go{animation-duration:.01s}
+  #rays,#crown,#overlay.record .card{animation:none}
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="top">
+    <div class="stat"><small id="lblScore">Score</small><b id="score">0</b></div>
+    <div id="combo"><div id="comboText"></div><div id="comboDots"><i></i><i></i><i></i></div></div>
+    <div class="stat" id="bestBox"><small id="lblBest">Record</small><b id="best">0</b></div>
+  </div>
+
+  <div id="boardWrap"><div id="board"></div></div>
+
+  <div id="tray">
+    <div class="slot" data-i="0"></div>
+    <div class="slot" data-i="1"></div>
+    <div class="slot" data-i="2"></div>
+  </div>
+</div>
+
+<div id="flash"></div>
+<div id="confetti"></div>
+
+<div id="overlay" hidden>
+  <div class="card">
+    <div id="crownBox">
+      <div id="rays"></div>
+      <svg id="crown" viewBox="0 0 100 80" aria-hidden="true">
+        <path d="M10 66 L6 22 L32 42 L50 12 L68 42 L94 22 L90 66 Z" fill="#ffd23f" stroke="#e0a800" stroke-width="3" stroke-linejoin="round"/>
+        <rect x="10" y="64" width="80" height="12" rx="4" fill="#e0a800"/>
+        <circle cx="6" cy="20" r="6" fill="#ff5d73"/><circle cx="50" cy="10" r="6" fill="#4cc9f0"/><circle cx="94" cy="20" r="6" fill="#ff5d73"/>
+        <circle cx="30" cy="70" r="3" fill="#fff"/><circle cx="50" cy="70" r="3" fill="#fff"/><circle cx="70" cy="70" r="3" fill="#fff"/>
+      </svg>
+    </div>
+    <h2 id="ovTitle"></h2>
+    <div id="ovHint"></div>
+    <div id="ovScore">0</div>
+    <div id="ovBest"></div>
+    <button id="btnRevive" class="primary"></button>
+    <button id="btnAgain"></button>
+    <div id="msg"></div>
+  </div>
+</div>
+
+<script>
+// ================== TEXTES (français / anglais) ==================
+var TEXT = {
+  // Pour ajouter une langue : copie un bloc, change le code ('it', 'pl'...) et traduis chaque ligne.
+  // {n} = nombre de points manquants ; [mot|mots] = singulier|pluriel
+  en: {score:'Score', best:'Best', over:'No more room!', revive:'Continue (watch an ad)', again:'Play again',
+       noad:'No ad available right now', bestIs:'Best score: ', combo:'Combo', perfect:'PERFECT!', skin:'New skin: ',
+       praise:['Nice!', 'Great!', 'Amazing!'], recordTitle:'NEW RECORD!', oldBest:'Previous best: ',
+       almost:'You were so close to your best!', tie:'You tied your best score!',
+       reviveRecord:'Continue to beat your best (watch an ad)', missing:'Only {n} [point|points] away.',
+       skins:['Classic', 'Neon', 'Forest', 'Pastel', 'Retro', 'Sunset']},
+  fr: {score:'Score', best:'Record', over:'Plus de place !', revive:'Continuer (regarder une pub)', again:'Rejouer',
+       noad:'Pub indisponible pour le moment', bestIs:'Meilleur score : ', combo:'Combo', perfect:'PARFAIT !', skin:'Nouveau skin : ',
+       praise:['Bien joué !', 'Super !', 'Incroyable !'], recordTitle:'NOUVEAU RECORD !', oldBest:'Ancien record : ',
+       almost:'Tu étais presque à ton record !', tie:'Égalité avec ton record !',
+       reviveRecord:'Continuer pour battre ton record (pub)', missing:'Il te manquait seulement {n} [point|points].',
+       skins:['Classique', 'Néon', 'Forêt', 'Pastel', 'Rétro', 'Aurore']},
+  es: {score:'Puntos', best:'Récord', over:'¡Sin espacio!', revive:'Continuar (ver un anuncio)', again:'Jugar de nuevo',
+       noad:'No hay anuncios disponibles ahora', bestIs:'Mejor puntuación: ', combo:'Combo', perfect:'¡PERFECTO!', skin:'Nuevo aspecto: ',
+       praise:['¡Bien!', '¡Genial!', '¡Increíble!'], recordTitle:'¡NUEVO RÉCORD!', oldBest:'Récord anterior: ',
+       almost:'¡Casi superas tu récord!', tie:'¡Igualaste tu récord!',
+       reviveRecord:'Continuar para superar tu récord (anuncio)', missing:'Solo te faltaron {n} [punto|puntos].',
+       skins:['Clásico', 'Neón', 'Bosque', 'Pastel', 'Retro', 'Atardecer']},
+  pt: {score:'Pontos', best:'Recorde', over:'Sem espaço!', revive:'Continuar (assistir a um anúncio)', again:'Jogar de novo',
+       noad:'Nenhum anúncio disponível no momento', bestIs:'Melhor pontuação: ', combo:'Combo', perfect:'PERFEITO!', skin:'Novo visual: ',
+       praise:['Boa!', 'Ótimo!', 'Incrível!'], recordTitle:'NOVO RECORDE!', oldBest:'Recorde anterior: ',
+       almost:'Você quase bateu seu recorde!', tie:'Você igualou seu recorde!',
+       reviveRecord:'Continuar para bater seu recorde (anúncio)', missing:'Faltaram só {n} [ponto|pontos].',
+       skins:['Clássico', 'Neon', 'Floresta', 'Pastel', 'Retrô', 'Pôr do sol']},
+  de: {score:'Punkte', best:'Rekord', over:'Kein Platz mehr!', revive:'Weitermachen (Werbung ansehen)', again:'Nochmal spielen',
+       noad:'Gerade keine Werbung verfügbar', bestIs:'Bestes Ergebnis: ', combo:'Combo', perfect:'PERFEKT!', skin:'Neues Design: ',
+       praise:['Gut!', 'Super!', 'Unglaublich!'], recordTitle:'NEUER REKORD!', oldBest:'Alter Rekord: ',
+       almost:'Du warst fast bei deinem Rekord!', tie:'Du hast deinen Rekord eingestellt!',
+       reviveRecord:'Weiter, um deinen Rekord zu knacken (Werbung)', missing:'Dir fehlte nur [{n} Punkt|{n} Punkte].',
+       skins:['Klassisch', 'Neon', 'Wald', 'Pastell', 'Retro', 'Abendrot']},
+  it: {score:'Punti', best:'Record', over:'Spazio esaurito!', revive:'Continua (guarda una pubblicità)', again:'Gioca ancora',
+       noad:'Nessuna pubblicità disponibile al momento', bestIs:'Miglior punteggio: ', combo:'Combo', perfect:'PERFETTO!', skin:'Nuovo stile: ',
+       praise:['Bene!', 'Ottimo!', 'Incredibile!'], recordTitle:'NUOVO RECORD!', oldBest:'Record precedente: ',
+       almost:'Eri quasi al tuo record!', tie:'Hai pareggiato il tuo record!',
+       reviveRecord:'Continua per battere il tuo record (pubblicità)', missing:'Ti mancavano solo {n} [punto|punti].',
+       skins:['Classico', 'Neon', 'Foresta', 'Pastello', 'Retrò', 'Tramonto']},
+  nl: {score:'Score', best:'Record', over:'Geen ruimte meer!', revive:'Doorgaan (advertentie bekijken)', again:'Opnieuw spelen',
+       noad:'Nu geen advertentie beschikbaar', bestIs:'Beste score: ', combo:'Combo', perfect:'PERFECT!', skin:'Nieuwe skin: ',
+       praise:['Goed!', 'Super!', 'Ongelooflijk!'], recordTitle:'NIEUW RECORD!', oldBest:'Vorig record: ',
+       almost:'Je zat bijna op je record!', tie:'Je evenaarde je record!',
+       reviveRecord:'Doorgaan om je record te verbreken (advertentie)', missing:'Je miste slechts {n} [punt|punten].',
+       skins:['Klassiek', 'Neon', 'Bos', 'Pastel', 'Retro', 'Zonsondergang']},
+  pl: {score:'Wynik', best:'Rekord', over:'Brak miejsca!', revive:'Kontynuuj (obejrzyj reklamę)', again:'Zagraj ponownie',
+       noad:'Brak dostępnych reklam', bestIs:'Najlepszy wynik: ', combo:'Combo', perfect:'IDEALNIE!', skin:'Nowy motyw: ',
+       praise:['Dobrze!', 'Świetnie!', 'Niesamowite!'], recordTitle:'NOWY REKORD!', oldBest:'Poprzedni rekord: ',
+       almost:'Prawie pobiłeś swój rekord!', tie:'Wyrównałeś swój rekord!',
+       reviveRecord:'Kontynuuj, by pobić rekord (reklama)', missing:'Zabrakło tylko punktów: {n}.',
+       skins:['Klasyczny', 'Neon', 'Las', 'Pastelowy', 'Retro', 'Zachód słońca']},
+  tr: {score:'Skor', best:'Rekor', over:'Yer kalmadı!', revive:'Devam et (reklam izle)', again:'Tekrar oyna',
+       noad:'Şu anda reklam yok', bestIs:'En yüksek skor: ', combo:'Kombo', perfect:'MÜKEMMEL!', skin:'Yeni tema: ',
+       praise:['Güzel!', 'Harika!', 'İnanılmaz!'], recordTitle:'YENİ REKOR!', oldBest:'Önceki rekor: ',
+       almost:'Rekoruna çok yaklaştın!', tie:'Rekoruna eşitledin!',
+       reviveRecord:'Rekorunu kırmak için devam et (reklam)', missing:'Sadece {n} puan eksik kaldı.',
+       skins:['Klasik', 'Neon', 'Orman', 'Pastel', 'Retro', 'Gün batımı']},
+  ru: {score:'Счёт', best:'Рекорд', over:'Места больше нет!', revive:'Продолжить (посмотреть рекламу)', again:'Играть снова',
+       noad:'Реклама сейчас недоступна', bestIs:'Лучший результат: ', combo:'Комбо', perfect:'ИДЕАЛЬНО!', skin:'Новый стиль: ',
+       praise:['Хорошо!', 'Отлично!', 'Невероятно!'], recordTitle:'НОВЫЙ РЕКОРД!', oldBest:'Прошлый рекорд: ',
+       almost:'Ты почти побил свой рекорд!', tie:'Ты повторил свой рекорд!',
+       reviveRecord:'Продолжить и побить рекорд (реклама)', missing:'Не хватило всего очков: {n}.',
+       skins:['Классика', 'Неон', 'Лес', 'Пастель', 'Ретро', 'Закат']},
+  ar: {score:'النقاط', best:'الرقم القياسي', over:'لا توجد مساحة!', revive:'متابعة (شاهد إعلانًا)', again:'العب مجددًا',
+       noad:'لا توجد إعلانات متاحة الآن', bestIs:'أفضل نتيجة: ', combo:'كومبو', perfect:'مثالي!', skin:'مظهر جديد: ',
+       praise:['أحسنت!', 'رائع!', 'مذهل!'], recordTitle:'رقم قياسي جديد!', oldBest:'الرقم السابق: ',
+       almost:'كنت قريبًا جدًا من رقمك القياسي!', tie:'تعادلت مع رقمك القياسي!',
+       reviveRecord:'تابع لتحطيم رقمك القياسي (إعلان)', missing:'النقاط الناقصة: {n}.',
+       skins:['كلاسيكي', 'نيون', 'غابة', 'باستيل', 'ريترو', 'غروب']},
+  hi: {score:'स्कोर', best:'रिकॉर्ड', over:'जगह खत्म!', revive:'जारी रखें (विज्ञापन देखें)', again:'फिर से खेलें',
+       noad:'अभी कोई विज्ञापन उपलब्ध नहीं है', bestIs:'सर्वश्रेष्ठ स्कोर: ', combo:'कॉम्बो', perfect:'परफेक्ट!', skin:'नई स्किन: ',
+       praise:['बढ़िया!', 'शानदार!', 'कमाल!'], recordTitle:'नया रिकॉर्ड!', oldBest:'पिछला रिकॉर्ड: ',
+       almost:'आप अपने रिकॉर्ड के बहुत करीब थे!', tie:'आपने अपने रिकॉर्ड की बराबरी की!',
+       reviveRecord:'रिकॉर्ड तोड़ने के लिए जारी रखें (विज्ञापन)', missing:'बस {n} अंक कम पड़े।',
+       skins:['क्लासिक', 'नियॉन', 'जंगल', 'पेस्टल', 'रेट्रो', 'सूर्यास्त']},
+  id: {score:'Skor', best:'Rekor', over:'Tidak ada ruang!', revive:'Lanjutkan (tonton iklan)', again:'Main lagi',
+       noad:'Iklan belum tersedia', bestIs:'Skor terbaik: ', combo:'Kombo', perfect:'SEMPURNA!', skin:'Skin baru: ',
+       praise:['Bagus!', 'Hebat!', 'Luar biasa!'], recordTitle:'REKOR BARU!', oldBest:'Rekor sebelumnya: ',
+       almost:'Kamu hampir memecahkan rekormu!', tie:'Skormu sama dengan rekormu!',
+       reviveRecord:'Lanjutkan untuk pecahkan rekormu (iklan)', missing:'Kurang {n} poin saja.',
+       skins:['Klasik', 'Neon', 'Hutan', 'Pastel', 'Retro', 'Senja']},
+  ja: {score:'スコア', best:'ベスト', over:'置く場所がありません！', revive:'続ける（広告を見る）', again:'もう一度',
+       noad:'現在、広告を表示できません', bestIs:'ベストスコア：', combo:'コンボ', perfect:'パーフェクト！', skin:'新しいスキン：',
+       praise:['いいね！', 'すごい！', '最高！'], recordTitle:'新記録！', oldBest:'前回の記録：',
+       almost:'あと少しで記録更新でした！', tie:'自己ベストタイです！',
+       reviveRecord:'続けて記録更新を狙う（広告）', missing:'あと{n}点でした。',
+       skins:['クラシック', 'ネオン', 'フォレスト', 'パステル', 'レトロ', 'サンセット']},
+  ko: {score:'점수', best:'최고', over:'놓을 공간이 없어요!', revive:'계속하기 (광고 보기)', again:'다시 하기',
+       noad:'지금은 광고를 볼 수 없어요', bestIs:'최고 점수: ', combo:'콤보', perfect:'퍼펙트!', skin:'새 스킨: ',
+       praise:['좋아요!', '훌륭해요!', '대단해요!'], recordTitle:'신기록!', oldBest:'이전 기록: ',
+       almost:'기록에 거의 다 왔어요!', tie:'최고 기록과 같아요!',
+       reviveRecord:'계속해서 기록 깨기 (광고)', missing:'단 {n}점이 부족했어요.',
+       skins:['클래식', '네온', '숲', '파스텔', '레트로', '노을']},
+  zh: {score:'得分', best:'最高', over:'没有空间了！', revive:'继续（观看广告）', again:'再玩一次',
+       noad:'暂时没有可用的广告', bestIs:'最高分：', combo:'连击', perfect:'完美！', skin:'新皮肤：',
+       praise:['不错！', '太棒了！', '不可思议！'], recordTitle:'新纪录！', oldBest:'之前的纪录：',
+       almost:'你差一点就破纪录了！', tie:'与你的最高分持平！',
+       reviveRecord:'继续挑战，打破纪录（广告）', missing:'只差{n}分。',
+       skins:['经典', '霓虹', '森林', '粉彩', '复古', '晚霞']},
+  'zh-tw': {score:'得分', best:'最高', over:'沒有空間了！', revive:'繼續（觀看廣告）', again:'再玩一次',
+       noad:'目前沒有可用的廣告', bestIs:'最高分：', combo:'連擊', perfect:'完美！', skin:'新造型：',
+       praise:['不錯！', '太棒了！', '不可思議！'], recordTitle:'新紀錄！', oldBest:'之前的紀錄：',
+       almost:'你差一點就破紀錄了！', tie:'與你的最高分持平！',
+       reviveRecord:'繼續挑戰，打破紀錄（廣告）', missing:'只差{n}分。',
+       skins:['經典', '霓虹', '森林', '粉彩', '復古', '晚霞']},
+  vi: {score:'Điểm', best:'Kỷ lục', over:'Hết chỗ rồi!', revive:'Tiếp tục (xem quảng cáo)', again:'Chơi lại',
+       noad:'Hiện chưa có quảng cáo', bestIs:'Điểm cao nhất: ', combo:'Combo', perfect:'HOÀN HẢO!', skin:'Giao diện mới: ',
+       praise:['Tốt!', 'Tuyệt!', 'Không thể tin nổi!'], recordTitle:'KỶ LỤC MỚI!', oldBest:'Kỷ lục cũ: ',
+       almost:'Bạn suýt phá kỷ lục rồi!', tie:'Bạn bằng điểm kỷ lục!',
+       reviveRecord:'Tiếp tục để phá kỷ lục (quảng cáo)', missing:'Chỉ thiếu {n} điểm.',
+       skins:['Cổ điển', 'Neon', 'Rừng', 'Pastel', 'Hoài cổ', 'Hoàng hôn']},
+  th: {score:'คะแนน', best:'สูงสุด', over:'ไม่มีที่วางแล้ว!', revive:'เล่นต่อ (ดูโฆษณา)', again:'เล่นอีกครั้ง',
+       noad:'ตอนนี้ยังไม่มีโฆษณา', bestIs:'คะแนนสูงสุด: ', combo:'คอมโบ', perfect:'เพอร์เฟกต์!', skin:'สกินใหม่: ',
+       praise:['ดีมาก!', 'เยี่ยม!', 'สุดยอด!'], recordTitle:'สถิติใหม่!', oldBest:'สถิติเดิม: ',
+       almost:'เกือบทำลายสถิติแล้ว!', tie:'เท่ากับสถิติของคุณ!',
+       reviveRecord:'เล่นต่อเพื่อทำลายสถิติ (โฆษณา)', missing:'ขาดอีกแค่ {n} คะแนน',
+       skins:['คลาสสิก', 'นีออน', 'ป่า', 'พาสเทล', 'เรโทร', 'พระอาทิตย์ตก']}
+};
+var T = TEXT.en;
+var langCode = 'en';
+
+// ================== SKINS ==================
+// Chaque skin change les couleurs et la forme des blocs (--r = arrondi).
+// Un nouveau skin s'active quand le joueur vide TOUT le plateau.
+var SKINS = [
+  {n:{fr:'Classique', en:'Classic'}, v:{
+    '--bg':'#101a2e','--panel':'#182544','--cell':'#1f2f55','--text':'#eef2ff','--muted':'#8fa0c8',
+    '--c1':'#ff5d73','--c2':'#ffb347','--c3':'#3ddc97','--c4':'#4cc9f0','--c5':'#b388ff','--c6':'#ffe066',
+    '--r':'16%','--blkshadow':'inset 0 -3px 0 rgba(0,0,0,.28), inset 0 3px 0 rgba(255,255,255,.3)',
+    '--accent':'#ffb347','--accenttext':'#2a1a00','--beam':'#ffffff'}},
+  {n:{fr:'Néon', en:'Neon'}, v:{
+    '--bg':'#070712','--panel':'#101030','--cell':'#171745','--text':'#f2f2ff','--muted':'#8a8ac0',
+    '--c1':'#ff2d95','--c2':'#ffe600','--c3':'#00f5a0','--c4':'#00d9ff','--c5':'#9d4dff','--c6':'#ff7a00',
+    '--r':'22%','--blkshadow':'inset 0 0 0 2px rgba(255,255,255,.55), 0 0 9px rgba(255,255,255,.25)',
+    '--accent':'#00f5a0','--accenttext':'#002a1a','--beam':'#00d9ff'}},
+  {n:{fr:'Forêt', en:'Forest'}, v:{
+    '--bg':'#0f2219','--panel':'#17352a','--cell':'#1d4333','--text':'#eafff3','--muted':'#8fc2a6',
+    '--c1':'#ef6f5e','--c2':'#f2b84b','--c3':'#7bd96b','--c4':'#4fc3b0','--c5':'#b58be0','--c6':'#e8e06a',
+    '--r':'28%','--blkshadow':'inset 0 -4px 0 rgba(0,0,0,.25), inset 0 3px 0 rgba(255,255,255,.22)',
+    '--accent':'#f2b84b','--accenttext':'#2a1a00','--beam':'#eaffd0'}},
+  {n:{fr:'Pastel', en:'Pastel'}, v:{
+    '--bg':'#fdf0f5','--panel':'#f4d3e1','--cell':'#fbe3ee','--text':'#3b2340','--muted':'#8c6a86',
+    '--c1':'#ff7a9a','--c2':'#ffb36b','--c3':'#62d6a6','--c4':'#6cb7ff','--c5':'#b392f0','--c6':'#f5d84a',
+    '--r':'30%','--blkshadow':'inset 0 -3px 0 rgba(0,0,0,.15), inset 0 3px 0 rgba(255,255,255,.5)',
+    '--accent':'#ff5c8a','--accenttext':'#ffffff','--beam':'#ff4d8d'}},
+  {n:{fr:'Rétro', en:'Retro'}, v:{
+    '--bg':'#14110f','--panel':'#2a2420','--cell':'#352e28','--text':'#f5e9d0','--muted':'#a99a80',
+    '--c1':'#e84a3a','--c2':'#f0a030','--c3':'#6bbf3a','--c4':'#3aa0d8','--c5':'#9a5ac8','--c6':'#e8d84a',
+    '--r':'0%','--blkshadow':'inset 0 0 0 3px rgba(0,0,0,.35), inset 4px 4px 0 rgba(255,255,255,.25)',
+    '--accent':'#f0a030','--accenttext':'#1b1000','--beam':'#ffe9a0'}},
+  {n:{fr:'Aurore', en:'Sunset'}, v:{
+    '--bg':'#1a0d17','--panel':'#2e1430','--cell':'#3b1b3e','--text':'#fff0f5','--muted':'#c895b5',
+    '--c1':'#ff4e6a','--c2':'#ff9a3c','--c3':'#ffd23f','--c4':'#ff6fb5','--c5':'#a35cff','--c6':'#3fd0ff',
+    '--r':'40%','--blkshadow':'inset 0 -3px 0 rgba(0,0,0,.3), inset 0 3px 0 rgba(255,255,255,.3)',
+    '--accent':'#ff9a3c','--accenttext':'#2a1200','--beam':'#ffd0a0'}}
+];
+var skin = 0;
+
+function applySkin(i) {
+  var v = SKINS[i].v;
+  for (var key in v) { document.documentElement.style.setProperty(key, v[key]); }
+}
+
+function nextSkin() {
+  skin = (skin + 1) % SKINS.length;
+  applySkin(skin);
+  saveProgress();
+  floatText(T.skin + T.skins[skin], 'small', 66);
+}
+
+// ================== VARIABLES DU JEU ==================
+var grid = [];                   // grille 8x8 : 0 = vide, 1 à 6 = couleur du bloc
+var pieces = [null, null, null]; // les 3 pièces proposées
+var pops = {};                   // cases qui viennent d'être effacées (pour l'animation)
+var popTimer = null;
+var score = 0, best = 0, bestAtStart = 0;   // bestAtStart = ton record au début de la partie
+var combo = 0, comboLeft = 0;    // combo en cours, et coups restants avant qu'il se brise
+var over = false, revived = false, newBest = false;
+var paused = false, busy = false;
+var gamesPlayed = 0, lastAd = 0;
+var drag = null;
+var soundOn = true, audioCtx = null;
+
+var board = document.getElementById('board');
+var wrap = document.getElementById('boardWrap');
+var slots = document.querySelectorAll('.slot');
+var overlay = document.getElementById('overlay');
+var btnRevive = document.getElementById('btnRevive');
+var btnAgain = document.getElementById('btnAgain');
+var msg = document.getElementById('msg');
+
+// formes des pièces (1 = bloc)
+var SHAPES = [
+  [[1]],
+  [[1,1]], [[1],[1]],
+  [[1,1,1]], [[1],[1],[1]],
+  [[1,1,1,1]], [[1],[1],[1],[1]],
+  [[1,1,1,1,1]], [[1],[1],[1],[1],[1]],
+  [[1,1],[1,1]],
+  [[1,1,1],[1,1,1],[1,1,1]],
+  [[1,1,1],[1,1,1]], [[1,1],[1,1],[1,1]],
+  [[1,0],[1,1]], [[0,1],[1,1]], [[1,1],[1,0]], [[1,1],[0,1]],
+  [[1,0],[1,0],[1,1]], [[0,1],[0,1],[1,1]], [[1,1],[1,0],[1,0]], [[1,1],[0,1],[0,1]],
+  [[1,0,0],[1,0,0],[1,1,1]], [[0,0,1],[0,0,1],[1,1,1]], [[1,1,1],[1,0,0],[1,0,0]], [[1,1,1],[0,0,1],[0,0,1]],
+  [[1,1,1],[0,1,0]], [[0,1,0],[1,1,1]], [[1,0],[1,1],[1,0]], [[0,1],[1,1],[0,1]],
+  [[0,1,1],[1,1,0]], [[1,1,0],[0,1,1]], [[1,0],[1,1],[0,1]], [[0,1],[1,1],[1,0]]
+];
+
+function rand(n) { return Math.floor(Math.random() * n); }
+
+// ================== YOUTUBE PLAYABLES ==================
+function hasYT() { return typeof ytgame !== 'undefined'; }
+
+function initYouTube() {
+  if (!hasYT()) return;
+  try {
+    soundOn = ytgame.system.isAudioEnabled();
+    ytgame.system.onAudioEnabledChange(function (enabled) { soundOn = enabled; });
+    ytgame.system.onPause(function () {
+      paused = true;
+      saveProgress();   // on sauvegarde dès que le joueur quitte / change d'onglet
+      if (audioCtx) audioCtx.suspend();
+    });
+    ytgame.system.onResume(function () {
+      paused = false;
+      if (audioCtx) audioCtx.resume();
+    });
+    ytgame.system.getLanguage().then(setLanguage);
+  } catch (e) {}
+}
+
+// Sauvegarde : record + skin actuel
+function saveProgress() {
+  if (!hasYT()) return;
+  try { ytgame.game.saveData(JSON.stringify({best: best, skin: skin})); } catch (e) {}
+}
+
+// sauvegarde pendant la partie quand un record est battu (au plus une fois toutes les 5 secondes)
+var lastSave = 0;
+function saveSoon() {
+  if (Date.now() - lastSave > 5000) { lastSave = Date.now(); saveProgress(); }
+}
+
+function loadProgress(done) {
+  if (!hasYT()) { done(); return; }
+  try {
+    ytgame.game.loadData().then(function (s) {
+      if (s) {
+        var d = JSON.parse(s);
+        var saved = d.best || 0;
+        best = Math.max(best, saved);
+        bestAtStart = Math.max(bestAtStart, saved);
+        if (d.skin && SKINS[d.skin]) { skin = d.skin; applySkin(skin); }
+      }
+      done();
+    }).catch(function () { done(); });
+  } catch (e) { done(); }
+}
+
+// Pub avec récompense : le joueur CHOISIT de la regarder (bouton "Continuer")
+function showRewardedAd() {
+  if (!hasYT()) {   // hors YouTube (test sur ton PC) : on simule une pub de 1,2 s
+    return new Promise(function (resolve) { setTimeout(function () { resolve(true); }, 1200); });
+  }
+  return ytgame.ads.requestRewardedAd('revive-after-gameover')
+    .then(function (earned) { if (earned) lastAd = Date.now(); return !!earned; })
+    .catch(function () { return false; });
+}
+
+// Pub entre deux parties : seulement quand on clique sur "Rejouer", toutes les 2 parties, max 1 par 2 minutes
+function maybeInterstitial() {
+  return new Promise(function (resolve) {
+    var due = hasYT() && gamesPlayed % 2 === 0 && Date.now() - lastAd > 120000;
+    if (!due) { resolve(); return; }
+    try {
+      ytgame.ads.requestInterstitialAd()
+        .then(function () { lastAd = Date.now(); resolve(); })
+        .catch(function () { resolve(); });
+    } catch (e) { resolve(); }
+  });
+}
+
+// Transforme le code de YouTube ('pt-BR', 'zh-TW', 'es-419'...) en une langue disponible dans TEXT
+function pickLanguage(code) {
+  code = (code || navigator.language || 'en').toLowerCase().replace('_', '-');
+  if (TEXT[code]) return code;
+  if (code.indexOf('zh') === 0 && /hant|tw|hk|mo/.test(code)) return 'zh-tw';
+  var base = code.slice(0, 2);
+  return TEXT[base] ? base : 'en';   // langue inconnue : anglais
+}
+
+// "Il te manquait {n} [point|points]" -> remplace {n} et choisit singulier / pluriel
+function missingText(n) {
+  return T.missing.replace(/\{n\}/g, n).replace(/\[(.*?)\|(.*?)\]/g, function (m, one, many) {
+    return n === 1 ? one : many;
+  });
+}
+
+function setLanguage(code) {
+  langCode = pickLanguage(code);
+  T = TEXT[langCode];
+  document.documentElement.lang = langCode;
+  document.documentElement.classList.toggle('rtl', langCode === 'ar');   // arabe : textes de droite à gauche
+  document.getElementById('lblScore').textContent = T.score;
+  document.getElementById('lblBest').textContent = T.best;
+  btnRevive.textContent = T.revive;
+  btnAgain.textContent = T.again;
+  updateCombo(false);
+}
+
+// ================== SONS (simples bips) ==================
+function beep(freq, dur, delay, type) {
+  if (!soundOn || paused) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    var o = audioCtx.createOscillator();
+    var g = audioCtx.createGain();
+    var t = audioCtx.currentTime + (delay || 0);
+    o.type = type || 'sine';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.15, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t + dur);
+  } catch (e) {}
+}
+
+// ================== LOGIQUE DU JEU ==================
+function canPlace(shape, row, col) {
+  for (var r = 0; r < shape.length; r++) {
+    for (var c = 0; c < shape[r].length; c++) {
+      if (shape[r][c]) {
+        var y = row + r, x = col + c;
+        if (y < 0 || y >= 8 || x < 0 || x >= 8 || grid[y][x]) return false;
+      }
+    }
+  }
+  return true;
+}
+
+function fitsAnywhere(shape) {
+  for (var y = 0; y < 8; y++)
+    for (var x = 0; x < 8; x++)
+      if (canPlace(shape, y, x)) return true;
+  return false;
+}
+
+function boardIsEmpty() {
+  for (var y = 0; y < 8; y++)
+    for (var x = 0; x < 8; x++)
+      if (grid[y][x]) return false;
+  return true;
+}
+
+// Donne 3 nouvelles pièces (au moins une doit pouvoir être posée)
+function newPieces() {
+  var tries = 0, ok = false;
+  do {
+    pieces = [];
+    for (var i = 0; i < 3; i++) {
+      pieces.push({shape: SHAPES[rand(SHAPES.length)], color: 1 + rand(6)});
+    }
+    for (var j = 0; j < 3; j++) { if (fitsAnywhere(pieces[j].shape)) ok = true; }
+    tries++;
+  } while (!ok && tries < 50);
+  renderTray();
+}
+
+function addScore(n) {
+  score += n;
+  if (score > best) { best = score; newBest = true; saveSoon(); }
+  updateScore();
+}
+
+function placePiece(i, row, col) {
+  var p = pieces[i];
+  var count = 0;
+  for (var r = 0; r < p.shape.length; r++)
+    for (var c = 0; c < p.shape[r].length; c++)
+      if (p.shape[r][c]) { grid[row + r][col + c] = p.color; count++; }
+  pieces[i] = null;
+
+  // lignes et colonnes pleines
+  var rows = [], cols = [], x, y;
+  for (y = 0; y < 8; y++) {
+    var full = true;
+    for (x = 0; x < 8; x++) if (!grid[y][x]) full = false;
+    if (full) rows.push(y);
+  }
+  for (x = 0; x < 8; x++) {
+    var full2 = true;
+    for (y = 0; y < 8; y++) if (!grid[y][x]) full2 = false;
+    if (full2) cols.push(x);
+  }
+
+  var lines = rows.length + cols.length;
+  var gained = count;
+  var perfect = false;
+
+  if (lines > 0) {
+    combo++;
+    comboLeft = 3;   // le joueur a 3 coups pour refaire une ligne et garder son combo
+
+    // on retient les cases effacées (couleur + petit retard pour l'effet de vague)
+    var cleared = [];
+    for (var a = 0; a < rows.length; a++)
+      for (x = 0; x < 8; x++) {
+        pops[rows[a] * 8 + x] = {c: grid[rows[a]][x], d: x * 25};
+        cleared.push({idx: rows[a] * 8 + x, c: grid[rows[a]][x]});
+      }
+    for (var b = 0; b < cols.length; b++)
+      for (y = 0; y < 8; y++) {
+        pops[y * 8 + cols[b]] = {c: grid[y][cols[b]], d: y * 25};
+        cleared.push({idx: y * 8 + cols[b], c: grid[y][cols[b]]});
+      }
+
+    // on efface vraiment
+    for (var a2 = 0; a2 < rows.length; a2++)
+      for (x = 0; x < 8; x++) grid[rows[a2]][x] = 0;
+    for (var b2 = 0; b2 < cols.length; b2++)
+      for (y = 0; y < 8; y++) grid[y][cols[b2]] = 0;
+
+    perfect = boardIsEmpty();
+
+    // points : lignes (bonus si plusieurs d'un coup) + bonus de combo + bonus plateau vide
+    gained += lines * lines * 10 + (combo - 1) * 15;
+    if (perfect) gained += 300;
+
+    lineEffects(rows, cols, cleared, lines);
+    for (var k = 0; k < lines + 2; k++) beep(440 + k * 80 + combo * 30, 0.15, k * 0.07, 'triangle');
+
+    // textes
+    var words = '';
+    if (lines >= 2) words = T.praise[Math.min(lines - 2, 2)];
+    if (combo >= 2) words += (words ? '  ' : '') + T.combo + ' x' + combo + '!';
+    if (words) floatText(words, 'small', 30);
+  } else {
+    beep(330, 0.08, 0, 'sine');
+    if (combo > 0) {              // on a joué sans effacer : le combo s'use
+      comboLeft--;
+      if (comboLeft <= 0) { combo = 0; comboLeft = 0; }
+    }
+  }
+
+  addScore(gained);
+  floatText('+' + gained, '', 50);
+  updateCombo(lines > 0);
+
+  if (perfect) perfectEffects();
+
+  if (!pieces[0] && !pieces[1] && !pieces[2]) newPieces();
+  render();
+  renderTray();
+  schedulePopClear();
+  checkGameOver();
+}
+
+function checkGameOver() {
+  for (var i = 0; i < 3; i++)
+    if (pieces[i] && fitsAnywhere(pieces[i].shape)) return;
+  endGame();
+}
+
+function endGame() {
+  over = true;
+  gamesPlayed++;
+  saveProgress();
+  if (hasYT()) { try { ytgame.engagement.sendScore({value: score}); } catch (e) {} }
+  if (isRecord()) {
+    for (var k = 0; k < 7; k++) beep(520 + k * 100, 0.25, k * 0.1, 'triangle');   // fanfare
+  } else {
+    beep(300, 0.3, 0, 'sawtooth'); beep(220, 0.45, 0.25, 'sawtooth');
+  }
+  setTimeout(showOverlay, 800);
+}
+
+// record battu = meilleur score de départ dépassé (pas affiché pour la toute première partie)
+function isRecord() { return bestAtStart > 0 && score > bestAtStart; }
+
+function startConfetti() {
+  var box = document.getElementById('confetti');
+  box.innerHTML = '';
+  for (var i = 0; i < 60; i++) {
+    var c = document.createElement('div');
+    c.className = 'conf';
+    c.style.left = rand(100) + '%';
+    c.style.background = 'var(--c' + (1 + rand(6)) + ')';
+    c.style.setProperty('--dx', (rand(200) - 100) + 'px');
+    c.style.setProperty('--rot', (360 + rand(720)) + 'deg');
+    c.style.animationDuration = (2.2 + Math.random() * 2) + 's';
+    c.style.animationDelay = (Math.random() * 1.2) + 's';
+    box.appendChild(c);
+  }
+  setTimeout(function () { box.innerHTML = ''; }, 6000);
+}
+
+function hideOverlay() {
+  overlay.hidden = true;
+  overlay.classList.remove('record');
+  document.getElementById('confetti').innerHTML = '';
+}
+
+function showOverlay() {
+  var record = isRecord();
+  var hint = '';
+  btnRevive.textContent = T.revive;
+  overlay.classList.toggle('record', record);
+
+  if (record) {
+    // page spéciale : couronne + confettis
+    document.getElementById('ovTitle').textContent = T.recordTitle;
+    document.getElementById('ovBest').textContent = T.oldBest + bestAtStart;
+    startConfetti();
+  } else {
+    document.getElementById('ovTitle').textContent = T.over;
+    document.getElementById('ovBest').textContent = T.bestIs + best;
+    // presque au record (au moins 70 % du meilleur score) : on le dit juste avant de proposer la pub
+    if (bestAtStart > 0 && score >= bestAtStart * 0.7) {
+      var diff = bestAtStart - score;
+      hint = diff === 0 ? T.tie : T.almost + '\n' + missingText(diff);
+      btnRevive.textContent = T.reviveRecord;
+    }
+  }
+  document.getElementById('ovHint').textContent = hint;
+  document.getElementById('ovScore').textContent = score;
+  btnRevive.hidden = revived;   // une seule reprise par partie
+  btnRevive.disabled = false;
+  btnAgain.disabled = false;
+  msg.textContent = '';
+  overlay.hidden = false;
+}
+
+function startGame() {
+  grid = [];
+  for (var y = 0; y < 8; y++) grid.push([0, 0, 0, 0, 0, 0, 0, 0]);
+  score = 0; combo = 0; comboLeft = 0; over = false; revived = false; newBest = false; pops = {};
+  bestAtStart = best;
+  hideOverlay();
+  newPieces();
+  render();
+  updateScore();
+  updateCombo(false);
+}
+
+// Reprise après pub : on efface les 2 lignes les plus remplies et on redonne 3 pièces
+function revive() {
+  if (busy) return;
+  busy = true;
+  btnRevive.disabled = true; btnAgain.disabled = true;
+  showRewardedAd().then(function (ok) {
+    busy = false;
+    if (ok) {
+      revived = true; over = false;
+      clearFullestRows(2);
+      newPieces();
+      render();
+      schedulePopClear();
+      hideOverlay();
+    } else {
+      btnRevive.disabled = false; btnAgain.disabled = false;
+      msg.textContent = T.noad;
+    }
+  });
+}
+
+function clearFullestRows(n) {
+  var order = [0, 1, 2, 3, 4, 5, 6, 7];
+  function count(y) { var s = 0; for (var x = 0; x < 8; x++) if (grid[y][x]) s++; return s; }
+  order.sort(function (a, b) { return count(b) - count(a); });
+  for (var k = 0; k < n; k++) {
+    var y = order[k];
+    for (var x = 0; x < 8; x++) {
+      if (grid[y][x]) { pops[y * 8 + x] = {c: grid[y][x], d: x * 25}; grid[y][x] = 0; }
+    }
+    beam('h', 2 + y * getPitch(), getPitch() - 2);
+  }
+}
+
+function playAgain() {
+  if (busy) return;
+  busy = true;
+  btnRevive.disabled = true; btnAgain.disabled = true;
+  maybeInterstitial().then(function () {
+    busy = false;
+    startGame();
+  });
+}
+
+// ================== EFFETS LUMINEUX ==================
+function beam(dir, pos, size) {
+  var b = document.createElement('div');
+  b.className = 'beam ' + dir;
+  if (dir === 'h') { b.style.top = pos + 'px'; b.style.height = size + 'px'; }
+  else { b.style.left = pos + 'px'; b.style.width = size + 'px'; }
+  wrap.appendChild(b);
+  setTimeout(function () { b.remove(); }, 700);
+}
+
+function lineEffects(rows, cols, cleared, lines) {
+  var pitch = getPitch(), i;
+  for (i = 0; i < rows.length; i++) beam('h', 2 + rows[i] * pitch, pitch - 2);
+  for (i = 0; i < cols.length; i++) beam('v', 2 + cols[i] * pitch, pitch - 2);
+
+  // étincelles (24 maximum, réparties sur les cases effacées)
+  var step = Math.max(1, Math.floor(cleared.length / 24));
+  for (i = 0; i < cleared.length; i += step) {
+    var idx = cleared[i].idx;
+    var y = Math.floor(idx / 8), x = idx % 8;
+    var s = document.createElement('div');
+    var angle = Math.random() * 6.28;
+    var dist = pitch * (0.8 + Math.random() * 1.4);
+    s.className = 'spark c' + cleared[i].c;
+    s.style.left = (2 + x * pitch + pitch / 2 - 4) + 'px';
+    s.style.top = (2 + y * pitch + pitch / 2 - 4) + 'px';
+    s.style.setProperty('--dx', Math.cos(angle) * dist + 'px');
+    s.style.setProperty('--dy', Math.sin(angle) * dist + 'px');
+    wrap.appendChild(s);
+    setTimeout((function (el) { return function () { el.remove(); }; })(s), 800);
+  }
+
+  // le plateau tremble pour les gros coups
+  if (lines >= 2 || combo >= 3) {
+    wrap.classList.remove('shake');
+    void wrap.offsetWidth;
+    wrap.classList.add('shake');
+  }
+}
+
+// Plateau complètement vide : flash, gros texte, bonus, puis nouveau skin !
+function perfectEffects() {
+  var f = document.getElementById('flash');
+  f.classList.remove('go');
+  void f.offsetWidth;
+  f.classList.add('go');
+  floatText(T.perfect, 'big', 14);
+  for (var k = 0; k < 6; k++) beep(520 + k * 120, 0.22, k * 0.09, 'triangle');
+  setTimeout(nextSkin, 450);
+}
+
+function schedulePopClear() {
+  clearTimeout(popTimer);
+  popTimer = setTimeout(function () { pops = {}; render(); }, 750);
+}
+
+// ================== AFFICHAGE ==================
+function getPitch() {   // largeur d'une case + l'espace entre les cases
+  return (board.getBoundingClientRect().width - 4 - 14) / 8 + 2;
+}
+
+function updateScore() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('best').textContent = best;
+}
+
+function updateCombo(bump) {
+  var el = document.getElementById('combo');
+  if (combo <= 0) { el.classList.remove('on', 'hot'); return; }
+  el.classList.add('on');
+  el.classList.toggle('hot', combo >= 4);
+  document.getElementById('comboText').textContent = T.combo + ' x' + combo;
+  var dots = document.querySelectorAll('#comboDots i');
+  for (var i = 0; i < 3; i++) dots[i].classList.toggle('on', i < comboLeft);
+  if (bump) {
+    el.classList.remove('bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+  }
+}
+
+function render() {
+  for (var y = 0; y < 8; y++) {
+    for (var x = 0; x < 8; x++) {
+      var v = grid[y][x];
+      var pv = pops[y * 8 + x];
+      var el = board.children[y * 8 + x];
+      var cls = 'cell';
+      if (v) cls += ' blk c' + v;
+      else if (pv) cls += ' blk pop c' + pv.c;
+      el.className = cls;
+      el.style.animationDelay = (!v && pv) ? pv.d + 'ms' : '';
+    }
+  }
+}
+
+function buildPiece(p, size) {
+  var h = p.shape.length, w = p.shape[0].length;
+  var el = document.createElement('div');
+  el.className = 'piece';
+  el.style.gridTemplateColumns = 'repeat(' + w + ',' + size + 'px)';
+  el.style.gridTemplateRows = 'repeat(' + h + ',' + size + 'px)';
+  for (var r = 0; r < h; r++) {
+    for (var c = 0; c < w; c++) {
+      var d = document.createElement('div');
+      if (p.shape[r][c]) d.className = 'cell blk c' + p.color;
+      el.appendChild(d);
+    }
+  }
+  return el;
+}
+
+function renderTray() {
+  var size = (getPitch() - 2) * 0.46;
+  for (var i = 0; i < 3; i++) {
+    slots[i].innerHTML = '';
+    if (pieces[i]) slots[i].appendChild(buildPiece(pieces[i], size));
+  }
+}
+
+// texte qui monte et disparaît (style : '', 'big' ou 'small' ; top en % du plateau)
+function floatText(t, style, top) {
+  var d = document.createElement('div');
+  d.className = 'float ' + (style || '');
+  d.style.top = top + '%';
+  d.textContent = t;
+  wrap.appendChild(d);
+  setTimeout(function () { d.remove(); }, 1200);
+}
+
+// ================== GLISSER-DÉPOSER (souris + doigt) ==================
+function onDown(e) {
+  if (paused || over || busy || !e.target.closest) return;
+  var slot = e.target.closest('.slot');
+  if (!slot) return;
+  var i = Number(slot.dataset.i);
+  if (!pieces[i]) return;
+  e.preventDefault();
+
+  var pitch = getPitch();
+  var p = pieces[i];
+  var ghost = buildPiece(p, pitch - 2);
+  ghost.classList.add('ghost');
+  document.body.appendChild(ghost);
+
+  drag = {
+    i: i, ghost: ghost, pitch: pitch,
+    w: p.shape[0].length * pitch, h: p.shape.length * pitch,
+    lift: e.pointerType === 'mouse' ? 0 : pitch * 1.6   // sur mobile, la pièce passe au-dessus du doigt
+  };
+  slot.firstChild.style.opacity = 0.25;
+  onMove(e);
+}
+
+function onMove(e) {
+  if (!drag) return;
+  var x = e.clientX - drag.w / 2;
+  var y = e.clientY - drag.h / 2 - drag.lift;
+  drag.ghost.style.left = x + 'px';
+  drag.ghost.style.top = y + 'px';
+
+  var br = board.getBoundingClientRect();
+  drag.col = Math.round((x - br.left - 2) / drag.pitch);
+  drag.row = Math.round((y - br.top - 2) / drag.pitch);
+
+  render();
+  var p = pieces[drag.i];
+  if (canPlace(p.shape, drag.row, drag.col)) drawPreview(p, drag.row, drag.col);
+}
+
+// montre où la pièce va tomber, et surligne les lignes qui seront effacées
+function drawPreview(p, row, col) {
+  var tmp = [], y, x, r, c;
+  for (y = 0; y < 8; y++) tmp.push(grid[y].slice());
+  for (r = 0; r < p.shape.length; r++)
+    for (c = 0; c < p.shape[r].length; c++)
+      if (p.shape[r][c]) tmp[row + r][col + c] = p.color;
+
+  for (y = 0; y < 8; y++) {
+    var full = true;
+    for (x = 0; x < 8; x++) if (!tmp[y][x]) full = false;
+    if (full) for (x = 0; x < 8; x++) board.children[y * 8 + x].classList.add('glow');
+  }
+  for (x = 0; x < 8; x++) {
+    var full2 = true;
+    for (y = 0; y < 8; y++) if (!tmp[y][x]) full2 = false;
+    if (full2) for (y = 0; y < 8; y++) board.children[y * 8 + x].classList.add('glow');
+  }
+  for (r = 0; r < p.shape.length; r++)
+    for (c = 0; c < p.shape[r].length; c++)
+      if (p.shape[r][c]) {
+        var el = board.children[(row + r) * 8 + col + c];
+        el.classList.add('blk', 'preview', 'c' + p.color);
+      }
+}
+
+function onUp() {
+  if (!drag) return;
+  var d = drag;
+  drag = null;
+  d.ghost.remove();
+  var p = pieces[d.i];
+  if (canPlace(p.shape, d.row, d.col)) {
+    placePiece(d.i, d.row, d.col);
+  } else {
+    render();
+    renderTray();
+  }
+}
+
+document.addEventListener('pointerdown', onDown);
+window.addEventListener('pointermove', onMove);
+window.addEventListener('pointerup', onUp);
+window.addEventListener('pointercancel', onUp);
+document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+window.addEventListener('resize', function () { renderTray(); render(); });
+btnRevive.addEventListener('click', revive);
+btnAgain.addEventListener('click', playAgain);
+
+// ================== DÉMARRAGE ==================
+for (var i = 0; i < 64; i++) {
+  var d = document.createElement('div');
+  d.className = 'cell';
+  board.appendChild(d);
+}
+setLanguage();
+initYouTube();
+startGame();
+
+// 1) première image affichée
+if (hasYT()) { try { ytgame.game.firstFrameReady(); } catch (e) {} }
+// 2) chargement de la sauvegarde, puis le jeu est jouable
+loadProgress(function () {
+  updateScore();
+  if (hasYT()) { try { ytgame.game.gameReady(); } catch (e) {} }
+});
+</script>
+</body>
+</html>
